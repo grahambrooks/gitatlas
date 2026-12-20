@@ -1170,7 +1170,6 @@ dependencies = [
  "tauri-plugin-shell",
  "thiserror 2.0.21",
  "tokio",
- "walkdir",
 ]
 
 [[package]]
