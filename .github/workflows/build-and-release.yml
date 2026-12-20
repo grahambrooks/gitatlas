@@ -153,3 +153,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ID: ${{ needs.release.outputs.release_id }}
         run: gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" -F draft=false -f make_latest=true
+
+  discard:
+    name: discard draft
+    # A failed or cancelled bundle leaves a partial draft behind; delete it so
+    # only complete releases remain. Drafts have no git tag yet.
+    needs: [release, bundle]
+    if: ${{ always() && needs.release.result == 'success' && needs.bundle.result != 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Delete draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
+        run: gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}"
