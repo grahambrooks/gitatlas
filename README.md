@@ -25,7 +25,51 @@ Built with Tauri v2 (Rust) and React. [View on GitHub](https://github.com/graham
 - **Fast Startup** — Repo list cached to disk for instant display on launch
 - **Configurable Scan Root** — Click to edit the scan directory, persisted across sessions
 
+## Install
+
+Every push to `main` publishes a release, versioned by date and build number (for example `v2026.12.42`).
+Download the installer for your platform from the
+[latest release](https://github.com/grahambrooks/gitatlas/releases/latest).
+
+| Platform              | File                                  |
+|-----------------------|---------------------------------------|
+| macOS (Apple Silicon and Intel) | `GitAtlas_<version>_universal.dmg` |
+| Windows (x64)         | `GitAtlas_<version>_x64-setup.exe`    |
+| Linux, Debian/Ubuntu  | `GitAtlas_<version>_amd64.deb`        |
+| Linux, Fedora/RHEL    | `GitAtlas-<version>-1.x86_64.rpm`     |
+| Linux, any distro     | `GitAtlas_<version>_amd64.AppImage`   |
+
+### macOS
+
+Open the `.dmg` and drag **GitAtlas** into **Applications**. The app isn't signed or notarized yet, so macOS blocks
+the first launch. Clear the quarantine flag once:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/GitAtlas.app
+```
+
+### Windows
+
+Run `GitAtlas_<version>_x64-setup.exe`. It installs for the current user and needs no admin rights. The installer
+isn't signed yet, so SmartScreen may warn you. Choose **More info → Run anyway**.
+
+### Linux
+
+```sh
+# Debian / Ubuntu
+sudo apt install ./GitAtlas_<version>_amd64.deb
+
+# Fedora / RHEL
+sudo dnf install ./GitAtlas-<version>-1.x86_64.rpm
+
+# Any distro
+chmod +x GitAtlas_<version>_amd64.AppImage
+./GitAtlas_<version>_amd64.AppImage
+```
+
 ## Getting Started
+
+To build from source instead:
 
 ### Prerequisites
 

@@ -1,0 +1,155 @@
+name: gitatlas-build-and-release
+
+# Pull requests: one Linux build of the frontend and the Rust backend. This is
+# also the green check dependency PRs need before auto-merge, so keep a
+# pull_request trigger here (grahambrooks/auto-managed ensure_ci.sh leaves a repo
+# that has one alone).
+#
+# Pushes to main: build the desktop app for macOS (universal), Linux and Windows
+# and publish a GitHub Release with the installers attached. Each push gets a
+# CalVer version YYYY.M.<run number>, for example v2026.12.42. That version is
+# stamped into the build only. It is not committed back to the repo.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-and-release-${{ github.ref }}
+  # Cancel superseded PR builds. Never cancel a release that is part-way through.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Install
+        run: npm ci
+      - name: Build frontend
+        run: npm run build
+      - name: Test backend
+        working-directory: src-tauri
+        run: cargo test --locked
+
+  release:
+    name: create release
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release_id: ${{ steps.create.outputs.release_id }}
+    steps:
+      - name: Compute CalVer version
+        id: version
+        run: echo "version=$(date -u +%Y).$(date -u +%-m).${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+      - name: Create draft release
+        id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          id=$(gh api "repos/${GITHUB_REPOSITORY}/releases" \
+            -f tag_name="v${VERSION}" \
+            -f target_commitish="${GITHUB_SHA}" \
+            -f name="GitAtlas v${VERSION}" \
+            -F draft=true \
+            -F generate_release_notes=true \
+            --jq .id)
+          echo "release_id=${id}" >> "$GITHUB_OUTPUT"
+
+  bundle:
+    name: bundle (${{ matrix.name }})
+    needs: release
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos
+            os: macos-latest
+            rust_targets: aarch64-apple-darwin,x86_64-apple-darwin
+            args: --target universal-apple-darwin
+          - name: linux
+            os: ubuntu-22.04
+            rust_targets: ''
+            args: ''
+          - name: windows
+            os: windows-latest
+            rust_targets: ''
+            # MSI (WiX) rejects a major version above 255, so a CalVer year
+            # cannot be an MSI version. Ship the NSIS installer instead.
+            args: --bundles nsis
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+      - name: Install Linux dependencies
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_targets }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Install
+        run: npm ci
+      - name: Stamp version
+        shell: bash
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const p = "src-tauri/tauri.conf.json";
+            const c = JSON.parse(fs.readFileSync(p, "utf8"));
+            c.version = process.env.VERSION;
+            fs.writeFileSync(p, JSON.stringify(c, null, 2) + "\n");
+          '
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          releaseId: ${{ needs.release.outputs.release_id }}
+          args: ${{ matrix.args }}
+
+  publish:
+    name: publish release
+    needs: [release, bundle]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.release.outputs.release_id }}
+        run: gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" -F draft=false -f make_latest=true
